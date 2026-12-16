@@ -1,0 +1,148 @@
+use std::time::Duration;
+
+use ratatui::{
+    Frame,
+    layout::{Constraint, Layout, Position},
+    style::{Color, Style, Stylize},
+    text::{Line, Span},
+    widgets::{Block, BorderType, LineGauge, List, ListItem, Paragraph},
+};
+use unicode_width::UnicodeWidthStr;
+
+use crate::{App, PromptKind, library::shorten_home, queue::Repeat};
+
+const ACCENT: Color = Color::Cyan;
+const DIM: Color = Color::DarkGray;
+
+pub fn draw(f: &mut Frame, app: &mut App) {
+    let [list, now, bar, help] = Layout::vertical([
+        Constraint::Min(3),
+        Constraint::Length(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(f.area());
+
+    draw_list(f, app, list);
+
+    // 再生中の曲と設定
+    let state = match (app.current, app.audio.is_playing()) {
+        (None, _) => "■",
+        (_, true) => "▶",
+        (_, false) => "⏸",
+    };
+    let name = app.current.map_or("Stopped", |t| &app.tracks[t].name);
+    let repeat = match app.queue.repeat {
+        Repeat::Off => "Off",
+        Repeat::All => "All",
+        Repeat::One => "One",
+    };
+    let shuffle = if app.queue.shuffle() { "On" } else { "Off" };
+    let status = format!(
+        "Shuffle:{shuffle}  Repeat:{repeat}  Vol:{:>3}% ",
+        app.audio.volume()
+    );
+    // 狭い端末では曲名を優先して設定表示を省く
+    let width = status.width() as u16;
+    let width = if now.width >= width + 24 { width } else { 0 };
+    let [left, right] =
+        Layout::horizontal([Constraint::Min(0), Constraint::Length(width)]).areas(now);
+    f.render_widget(
+        Line::from(vec![
+            format!(" {state} ").fg(ACCENT),
+            Span::from(name).bold(),
+        ]),
+        left,
+    );
+    f.render_widget(Line::from(status).fg(DIM), right);
+
+    // 進捗バー
+    let pos = app.audio.position();
+    let total = app.audio.duration();
+    let ratio = total.map_or(0.0, |d| {
+        (pos.as_secs_f64() / d.as_secs_f64().max(0.001)).clamp(0.0, 1.0)
+    });
+    let time = format!(" {} / {}", clock(pos), total.map_or("--:--".into(), clock));
+    f.render_widget(
+        LineGauge::default()
+            .ratio(ratio)
+            .label(time)
+            .filled_symbol("━")
+            .unfilled_symbol("─")
+            .filled_style(Style::new().fg(ACCENT))
+            .unfilled_style(Style::new().fg(DIM)),
+        bar,
+    );
+
+    // 最下行: 入力欄 > 検索 > エラー > キー一覧
+    if let Some(prompt) = &app.prompt {
+        let label = match prompt.kind {
+            PromptKind::Rename(_) => " Rename: ",
+            PromptKind::Open => " Open folder: ",
+        };
+        let room = (help.width as usize).saturating_sub(label.width());
+        let (text, cursor) = prompt.input.visible(room);
+        let x = (label.width() + cursor).min(help.width.saturating_sub(1) as usize) as u16;
+        f.render_widget(Line::from(vec![label.fg(ACCENT), text.into()]), help);
+        // 日本語変換中の文字もここに表示されるので、必ず実際の位置に置く
+        f.set_cursor_position(Position::new(help.x + x, help.y));
+    } else if app.searching {
+        let text = format!(" /{}", app.query);
+        let x = help.x + (text.width() as u16).min(help.width.saturating_sub(1));
+        f.render_widget(Line::from(text), help);
+        f.set_cursor_position(Position::new(x, help.y));
+    } else if let Some(m) = &app.message {
+        f.render_widget(Line::from(format!(" {m}")).fg(Color::Red), help);
+    } else {
+        let keys = " Enter play  Space pause  / search  e rename  o folder  q quit  n/p next/prev  ←/→ seek  +/- vol  s shuffle  r repeat";
+        f.render_widget(Paragraph::new(keys).fg(DIM), help);
+    }
+}
+
+fn draw_list(f: &mut Frame, app: &mut App, area: ratatui::layout::Rect) {
+    let dir = shorten_home(&app.dir);
+    let total = app.tracks.len();
+    let title = if app.query.is_empty() {
+        let unit = if total == 1 { "track" } else { "tracks" };
+        format!(" ♪ {dir} · {total} {unit} ")
+    } else {
+        format!(
+            " ♪ {dir} · {}/{total} matching \"{}\" ",
+            app.view.len(),
+            app.query
+        )
+    };
+    let mut block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(DIM))
+        .title(title.fg(ACCENT));
+    // 入力中は最下行が埋まっているので、エラーは枠の下辺に出す
+    if let (Some(_), Some(m)) = (&app.prompt, &app.message) {
+        block = block.title_bottom(format!(" {m} ").fg(Color::Red));
+    }
+
+    let items = app.view.iter().map(|&t| {
+        let name = app.tracks[t].name.as_str();
+        if app.current == Some(t) {
+            ListItem::new(Line::from(vec!["♪ ".into(), name.into()]))
+                .fg(ACCENT)
+                .bold()
+        } else {
+            ListItem::new(Line::from(vec!["  ".into(), name.into()]))
+        }
+    });
+    let list = List::new(items)
+        .block(block)
+        .scroll_padding(2)
+        .highlight_style(Style::new().reversed());
+    f.render_stateful_widget(list, area, &mut app.list);
+}
+
+fn clock(d: Duration) -> String {
+    let s = d.as_secs();
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{:02}:{:02}", s / 60, s % 60)
+    }
+}
