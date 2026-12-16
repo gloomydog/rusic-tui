@@ -37,14 +37,16 @@ Keys:
   Enter       play              Space       pause / resume
   n / p       next / previous   Left/Right  seek 5s (H / L: 30s)
   + / -       volume            s / r       shuffle / repeat
-  /           search            c           jump to current track
-  e           rename file       o           open another folder
+  /           search by name or artist (space-separated words must all match)
+  a           set artist tag    e           rename file
+  c           jump to current   o           open another folder
   q           quit";
 
 #[derive(Clone, Copy)]
 pub enum PromptKind {
     /// 曲番号。入力中に曲が進んでも対象が変わらないよう覚えておく
     Rename(usize),
+    Artist(usize),
     Open,
 }
 
@@ -123,7 +125,7 @@ impl App {
         let keep = self.selected();
         let q = self.query.to_lowercase();
         self.view = (0..self.tracks.len())
-            .filter(|&i| self.tracks[i].key.contains(&q))
+            .filter(|&i| self.tracks[i].matches(&q))
             .collect();
         self.list = ListState::default().with_selected((!self.view.is_empty()).then_some(0));
         if let Some(t) = keep {
@@ -197,6 +199,7 @@ impl App {
         let text = prompt.input.text();
         let result = match prompt.kind {
             PromptKind::Rename(t) => self.rename(t, text),
+            PromptKind::Artist(t) => self.set_artist(t, text),
             PromptKind::Open => self.open_dir(text),
         };
         if let Err(e) = result {
@@ -208,6 +211,14 @@ impl App {
     /// 曲番号を保つため、並べ替えは次にフォルダを開くときまでしない。
     fn rename(&mut self, track: usize, stem: &str) -> Result<(), String> {
         self.tracks[track].rename(&self.dir, stem)?;
+        if !self.query.is_empty() {
+            self.filter();
+        }
+        Ok(())
+    }
+
+    fn set_artist(&mut self, track: usize, artist: &str) -> Result<(), String> {
+        self.tracks[track].set_artist(artist)?;
         if !self.query.is_empty() {
             self.filter();
         }
@@ -327,6 +338,11 @@ impl App {
             KeyCode::Char('e') => {
                 if let Some(t) = self.selected() {
                     self.open_prompt(PromptKind::Rename(t), self.tracks[t].stem());
+                }
+            }
+            KeyCode::Char('a') => {
+                if let Some(t) = self.selected() {
+                    self.open_prompt(PromptKind::Artist(t), self.tracks[t].artist.clone());
                 }
             }
             KeyCode::Char('o') => {

@@ -31,7 +31,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         (_, true) => "▶",
         (_, false) => "⏸",
     };
-    let name = app.current.map_or("Stopped", |t| &app.tracks[t].name);
+    let (name, artist) = app.current.map_or(("Stopped", ""), |t| {
+        (&app.tracks[t].name, &app.tracks[t].artist)
+    });
     let repeat = match app.queue.repeat {
         Repeat::Off => "Off",
         Repeat::All => "All",
@@ -51,6 +53,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Line::from(vec![
             format!(" {state} ").fg(ACCENT),
             Span::from(name).bold(),
+            artist_span(artist),
         ]),
         left,
     );
@@ -78,6 +81,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(prompt) = &app.prompt {
         let label = match prompt.kind {
             PromptKind::Rename(_) => " Rename: ",
+            PromptKind::Artist(_) => " Artist: ",
             PromptKind::Open => " Open folder: ",
         };
         let room = (help.width as usize).saturating_sub(label.width());
@@ -94,7 +98,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else if let Some(m) = &app.message {
         f.render_widget(Line::from(format!(" {m}")).fg(Color::Red), help);
     } else {
-        let keys = " Enter play  Space pause  / search  e rename  o folder  q quit  n/p next/prev  ←/→ seek  +/- vol  s shuffle  r repeat";
+        let keys = " Enter play  Space pause  / search  a artist  e rename  o folder  q quit  n/p next/prev  ←/→ seek  +/- vol  s shuffle  r repeat";
         f.render_widget(Paragraph::new(keys).fg(DIM), help);
     }
 }
@@ -123,12 +127,13 @@ fn draw_list(f: &mut Frame, app: &mut App, area: ratatui::layout::Rect) {
 
     let items = app.view.iter().map(|&t| {
         let name = app.tracks[t].name.as_str();
+        let artist = artist_span(&app.tracks[t].artist);
         if app.current == Some(t) {
-            ListItem::new(Line::from(vec!["♪ ".into(), name.into()]))
+            ListItem::new(Line::from(vec!["♪ ".into(), name.into(), artist]))
                 .fg(ACCENT)
                 .bold()
         } else {
-            ListItem::new(Line::from(vec!["  ".into(), name.into()]))
+            ListItem::new(Line::from(vec!["  ".into(), name.into(), artist]))
         }
     });
     let list = List::new(items)
@@ -136,6 +141,15 @@ fn draw_list(f: &mut Frame, app: &mut App, area: ratatui::layout::Rect) {
         .scroll_padding(2)
         .highlight_style(Style::new().reversed());
     f.render_stateful_widget(list, area, &mut app.list);
+}
+
+/// 曲名の後ろに薄く添えるアーティスト。
+fn artist_span(artist: &str) -> Span<'static> {
+    if artist.is_empty() {
+        Span::default()
+    } else {
+        format!("  {artist}").fg(DIM)
+    }
 }
 
 fn clock(d: Duration) -> String {

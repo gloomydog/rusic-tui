@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+id3 = { version = "1.17.6", default-features = false }
 ratatui = "0.30.2"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp3"] }
 unicode-width = "0.2.3"
