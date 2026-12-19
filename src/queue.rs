@@ -56,8 +56,11 @@ impl Queue {
     }
 
     pub fn toggle_shuffle(&mut self) {
-        let current = self.order[self.pos];
         self.shuffle = !self.shuffle;
+        // 全曲削除したあとは空になる
+        let Some(&current) = self.order.get(self.pos) else {
+            return;
+        };
         if self.shuffle {
             self.reshuffle(current);
         } else {
@@ -85,6 +88,28 @@ impl Queue {
             Repeat::Off if self.pos + 1 == self.order.len() => None,
             _ => Some(self.next()),
         }
+    }
+
+    /// `track` を外し、それより後の曲番号を1つ詰める。
+    /// 現在の曲を外したときは次の曲に移ってその番号を返す。`None` なら再生終了。
+    pub fn remove(&mut self, track: usize) -> Option<usize> {
+        let at = self.order.iter().position(|&t| t == track)?;
+        self.order.remove(at);
+        for t in &mut self.order {
+            if *t > track {
+                *t -= 1;
+            }
+        }
+        if at < self.pos {
+            self.pos -= 1;
+        }
+        if self.pos == self.order.len() {
+            self.pos = 0;
+            if self.repeat == Repeat::Off {
+                return None;
+            }
+        }
+        self.order.get(self.pos).copied()
     }
 
     /// `first` を先頭に置き、残りをFisher–Yatesで並べ替える。
@@ -144,6 +169,33 @@ mod tests {
         // 解除しても現在の曲は変わらず、以降は通常の並びに戻る
         q.toggle_shuffle();
         assert_eq!(q.next(), (last + 1) % 20);
+    }
+
+    #[test]
+    fn remove_renumbers_and_keeps_position() {
+        let mut q = Queue::new(4);
+        q.select(2);
+        // 前の曲を外しても現在の曲は同じ(番号は 2 → 1)
+        assert_eq!(q.remove(0), Some(1));
+        // 現在の曲を外すと次の曲へ
+        assert_eq!(q.remove(1), Some(1));
+        // 末尾の曲を外すと先頭へ。リピートなしなら終了
+        assert_eq!(q.remove(1), Some(0));
+        q.repeat = Repeat::Off;
+        assert_eq!(q.remove(0), None);
+        q.toggle_shuffle();
+        q.toggle_shuffle();
+    }
+
+    #[test]
+    fn remove_while_shuffled_keeps_every_other_track() {
+        let mut q = Queue::new(10);
+        q.toggle_shuffle();
+        q.next();
+        q.remove(4);
+        let mut seen: Vec<_> = (0..9).map(|_| q.next()).collect();
+        seen.sort_unstable();
+        assert_eq!(seen, (0..9).collect::<Vec<_>>());
     }
 
     #[test]

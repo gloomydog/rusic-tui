@@ -39,6 +39,7 @@ Keys:
   + / -       volume            s / r       shuffle / repeat
   /           search by name or artist (space-separated words must all match)
   a           set artist tag    e           rename file
+  d / Delete  move file to trash (asks first)
   c           jump to current   o           open another folder
   q           quit";
 
@@ -67,6 +68,8 @@ pub struct App {
     pub query: String,
     pub searching: bool,
     pub prompt: Option<Prompt>,
+    /// 削除の確認待ちの曲番号
+    pub confirm_delete: Option<usize>,
     pub message: Option<String>,
     quit: bool,
 }
@@ -83,6 +86,7 @@ impl App {
             query: String::new(),
             searching: false,
             prompt: None,
+            confirm_delete: None,
             message: None,
             quit: false,
             tracks,
@@ -225,6 +229,43 @@ impl App {
         Ok(())
     }
 
+    /// ファイルをゴミ箱に移し、一覧から外す。再生中の曲なら次の曲へ進む。
+    fn delete(&mut self, track: usize) {
+        if let Err(e) = self.tracks[track].trash() {
+            self.message = Some(e);
+            return;
+        }
+        let was_current = self.current == Some(track);
+        let was_playing = self.audio.is_playing();
+        let follow = was_current && self.selected() == Some(track);
+
+        // 以降の曲番号が1つずつ詰まるので、番号を持つものをすべて合わせる
+        self.tracks.remove(track);
+        let next = self.queue.remove(track);
+        let cursor = self.list.selected().unwrap_or(0);
+        let before = self.view.iter().take(cursor).any(|&t| t == track);
+        self.view.retain(|&t| t != track);
+        for t in self.view.iter_mut().chain(&mut self.current) {
+            if *t > track {
+                *t -= 1;
+            }
+        }
+        let last = self.view.len().checked_sub(1);
+        self.list
+            .select(last.map(|last| (cursor - usize::from(before)).min(last)));
+
+        if was_current {
+            self.audio.stop();
+            self.current = None;
+            if let Some(t) = next.filter(|_| was_playing) {
+                self.play(t);
+                if let Some(t) = self.current.filter(|_| follow) {
+                    self.reveal(t);
+                }
+            }
+        }
+    }
+
     /// 別のフォルダに切り替え、次回の起動用に記憶する。再生は止まる。
     fn open_dir(&mut self, text: &str) -> Result<(), String> {
         let (dir, tracks) = library::open(&library::expand_home(text.trim()))?;
@@ -264,6 +305,13 @@ impl App {
         }
         if self.prompt.is_some() {
             return self.on_prompt_key(key);
+        }
+        if let Some(t) = self.confirm_delete.take() {
+            // y 以外はすべて取り消し
+            if !ctrl && matches!(key.code, KeyCode::Char('y' | 'Y')) {
+                self.delete(t);
+            }
+            return;
         }
         if ctrl {
             match key.code {
@@ -314,11 +362,11 @@ impl App {
                 Some(_) => self.audio.toggle_pause(),
                 None => self.play_selected(),
             },
-            KeyCode::Char('n') => {
+            KeyCode::Char('n') if !self.tracks.is_empty() => {
                 let t = self.queue.next();
                 self.play(t);
             }
-            KeyCode::Char('p') => {
+            KeyCode::Char('p') if !self.tracks.is_empty() => {
                 let t = self.queue.prev();
                 self.play(t);
             }
@@ -344,6 +392,10 @@ impl App {
                 if let Some(t) = self.selected() {
                     self.open_prompt(PromptKind::Artist(t), self.tracks[t].artist.clone());
                 }
+            }
+            KeyCode::Char('d') | KeyCode::Delete => {
+                self.message = None;
+                self.confirm_delete = self.selected();
             }
             KeyCode::Char('o') => {
                 self.open_prompt(PromptKind::Open, library::shorten_home(&self.dir));

@@ -7,6 +7,7 @@ edition = "2024"
 id3 = { version = "1.17.6", default-features = false }
 ratatui = "0.30.2"
 rodio = { version = "0.23.0", default-features = false, features = ["playback", "mp3"] }
+trash = { version = "5.4.2", default-features = false, features = ["freedesktop", "jiff"] }
 unicode-width = "0.2.3"
 
 [profile.release]

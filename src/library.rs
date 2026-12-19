@@ -1,4 +1,4 @@
-//! 曲ファイルの検索・名前変更・アーティストのタグ付けと、前回開いたフォルダの記憶。
+//! 曲ファイルの検索・名前変更・削除・アーティストのタグ付けと、前回開いたフォルダの記憶。
 
 use std::{
     env, fs, io,
@@ -100,6 +100,11 @@ impl Track {
         fs::rename(&self.path, &to).map_err(|e| format!("Cannot rename: {e}"))?;
         *self = Self::new(root, to);
         Ok(())
+    }
+
+    /// ファイルをゴミ箱に移す。
+    pub fn trash(&self) -> Result<(), String> {
+        trash::delete(&self.path).map_err(|e| format!("Cannot move to trash: {e}"))
     }
 }
 

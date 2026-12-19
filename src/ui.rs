@@ -77,7 +77,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         bar,
     );
 
-    // 最下行: 入力欄 > 検索 > エラー > キー一覧
+    // 最下行: 入力欄 > 削除の確認 > 検索 > エラー > キー一覧
     if let Some(prompt) = &app.prompt {
         let label = match prompt.kind {
             PromptKind::Rename(_) => " Rename: ",
@@ -90,6 +90,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         f.render_widget(Line::from(vec![label.fg(ACCENT), text.into()]), help);
         // 日本語変換中の文字もここに表示されるので、必ず実際の位置に置く
         f.set_cursor_position(Position::new(help.x + x, help.y));
+    } else if let Some(t) = app.confirm_delete {
+        // 狭い端末でもキーが見えるよう、曲名は最後に置く
+        let line = Line::from(vec![
+            " Move to trash? [y/N] ".fg(Color::Red),
+            app.tracks[t].name.as_str().into(),
+        ]);
+        f.render_widget(line, help);
     } else if app.searching {
         let text = format!(" /{}", app.query);
         let x = help.x + (text.width() as u16).min(help.width.saturating_sub(1));
@@ -98,7 +105,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     } else if let Some(m) = &app.message {
         f.render_widget(Line::from(format!(" {m}")).fg(Color::Red), help);
     } else {
-        let keys = " Enter play  Space pause  / search  a artist  e rename  o folder  q quit  n/p next/prev  ←/→ seek  +/- vol  s shuffle  r repeat";
+        let keys = " Enter play  Space pause  / search  a artist  e rename  d delete  o folder  q quit  n/p next/prev  ←/→ seek  +/- vol  s shuffle  r repeat";
         f.render_widget(Paragraph::new(keys).fg(DIM), help);
     }
 }
