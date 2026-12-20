@@ -2,6 +2,8 @@
 
 A small, keyboard-driven MP3 player for the terminal, written in Rust.
 
+![rusic-tui playing a track](docs/screenshot.png)
+
 ## Features
 
 - Scans a folder recursively for `.mp3` files
@@ -100,3 +102,7 @@ There is no configuration file. The last opened folder is stored in
 cargo run --release -- ~/Music
 cargo test
 ```
+
+## License
+
+[MIT](LICENSE)

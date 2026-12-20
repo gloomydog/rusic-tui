@@ -2,6 +2,7 @@
 name = "rusic-tui"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
 id3 = { version = "1.17.6", default-features = false }
