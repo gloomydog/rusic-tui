@@ -68,12 +68,13 @@ impl Input {
 
     /// 幅 `width` に収まるよう左側を省いた文字列と、その中でのカーソルの桁。
     pub fn visible(&self, width: usize) -> (&str, usize) {
-        let mut start = 0;
-        for c in self.text[..self.cursor].chars() {
-            if self.text[start..self.cursor].width() < width {
+        // カーソルから左へたどる。長い文字列を貼り付けても画面の幅の分しか調べない
+        let mut start = self.cursor;
+        for (i, _) in self.text[..self.cursor].char_indices().rev() {
+            if self.text[i..self.cursor].width() >= width {
                 break;
             }
-            start += c.len_utf8();
+            start = i;
         }
         (&self.text[start..], self.text[start..self.cursor].width())
     }

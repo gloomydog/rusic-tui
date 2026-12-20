@@ -5,7 +5,7 @@ use ratatui::{
     layout::{Constraint, Layout, Position},
     style::{Color, Style, Stylize},
     text::{Line, Span},
-    widgets::{Block, BorderType, LineGauge, List, ListItem, Paragraph},
+    widgets::{Block, BorderType, LineGauge, List, ListItem, ListState, Paragraph},
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -32,7 +32,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         (_, false) => "⏸",
     };
     let (name, artist) = app.current.map_or(("Stopped", ""), |t| {
-        (&app.tracks[t].name, &app.tracks[t].artist)
+        (&*app.tracks[t].name, &*app.tracks[t].artist)
     });
     let repeat = match app.queue.repeat {
         Repeat::Off => "Off",
@@ -94,7 +94,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         // 狭い端末でもキーが見えるよう、曲名は最後に置く
         let line = Line::from(vec![
             " Move to trash? [y/N] ".fg(Color::Red),
-            app.tracks[t].name.as_str().into(),
+            (&*app.tracks[t].name).into(),
         ]);
         f.render_widget(line, help);
     } else if app.searching {
@@ -132,8 +132,15 @@ fn draw_list(f: &mut Frame, app: &mut App, area: ratatui::layout::Rect) {
         block = block.title_bottom(format!(" {m} ").fg(Color::Red));
     }
 
-    let items = app.view.iter().map(|&t| {
-        let name = app.tracks[t].name.as_str();
+    // 見えている行だけ作る。全曲分を毎回作ると曲数に比例してメモリを使う
+    let height = block.inner(area).height as usize;
+    let selected = app.list.selected();
+    let start = scroll(app.list.offset(), selected, app.view.len(), height);
+    *app.list.offset_mut() = start;
+    let mut state = ListState::default().with_selected(selected.map(|i| i - start));
+
+    let items = app.view.iter().skip(start).take(height).map(|&t| {
+        let name = &*app.tracks[t].name;
         let artist = artist_span(&app.tracks[t].artist);
         if app.current == Some(t) {
             ListItem::new(Line::from(vec!["♪ ".into(), name.into(), artist]))
@@ -145,9 +152,19 @@ fn draw_list(f: &mut Frame, app: &mut App, area: ratatui::layout::Rect) {
     });
     let list = List::new(items)
         .block(block)
-        .scroll_padding(2)
         .highlight_style(Style::new().reversed());
-    f.render_stateful_widget(list, area, &mut app.list);
+    f.render_stateful_widget(list, area, &mut state);
+}
+
+/// 一覧の先頭に表示する行。選択行の上下に2行の余裕を残し、必要な分だけ動かす。
+fn scroll(offset: usize, selected: Option<usize>, len: usize, height: usize) -> usize {
+    let offset = selected.map_or(offset, |i| {
+        let pad = 2.min(height.saturating_sub(1) / 2);
+        offset
+            .max((i + pad + 1).saturating_sub(height))
+            .min(i.saturating_sub(pad))
+    });
+    offset.min(len.saturating_sub(height))
 }
 
 /// 曲名の後ろに薄く添えるアーティスト。
@@ -165,5 +182,29 @@ fn clock(d: Duration) -> String {
         format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
     } else {
         format!("{:02}:{:02}", s / 60, s % 60)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scroll_keeps_selection_visible() {
+        for len in 0..12 {
+            for height in 0..8 {
+                for offset in 0..14 {
+                    for i in 0..len {
+                        let start = scroll(offset, Some(i), len, height);
+                        assert!(start <= i && (height == 0 || i < start + height));
+                    }
+                    assert!(scroll(offset, None, len, height) <= len);
+                }
+            }
+        }
+        assert_eq!(scroll(0, Some(7), 20, 10), 0);
+        assert_eq!(scroll(0, Some(8), 20, 10), 1);
+        assert_eq!(scroll(5, Some(6), 20, 10), 4);
+        assert_eq!(scroll(0, Some(19), 20, 10), 10);
     }
 }

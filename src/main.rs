@@ -24,7 +24,7 @@ use ratatui::{
 const TICK: Duration = Duration::from_millis(250);
 
 const USAGE: &str = "\
-Usage: music-tui [OPTIONS] [FOLDER]
+Usage: rusic-tui [OPTIONS] [FOLDER]
 
 Without FOLDER, opens the folder last chosen with the 'o' key,
 then ~/Musics, then ~/Music.
@@ -93,9 +93,15 @@ impl App {
         }
     }
 
-    /// `track` を再生する。壊れたファイルは飛ばして次へ進む。
-    fn play(&mut self, mut track: usize) {
+    /// `track` を再生する。壊れたファイルは飛ばし、`step` が返す曲へ進む。
+    fn play(&mut self, mut track: usize, step: fn(&mut Queue) -> Option<usize>) {
         self.message = None;
+        if let Err(e) = self.audio.reconnect() {
+            self.audio.stop();
+            self.current = None;
+            self.message = Some(format!("Cannot open audio device: {e}"));
+            return;
+        }
         for _ in 0..self.tracks.len() {
             let t = &self.tracks[track];
             match self.audio.play(&t.path) {
@@ -109,7 +115,10 @@ impl App {
                 }
                 Err(e) => self.message = Some(format!("Cannot play {}: {e}", t.name)),
             }
-            track = self.queue.next();
+            match step(&mut self.queue) {
+                Some(t) => track = t,
+                None => break,
+            }
         }
         self.current = None;
     }
@@ -148,7 +157,7 @@ impl App {
     fn play_selected(&mut self) {
         if let Some(t) = self.selected() {
             self.queue.select(t);
-            self.play(t);
+            self.play(t, Queue::skip);
         }
     }
 
@@ -258,7 +267,7 @@ impl App {
             self.audio.stop();
             self.current = None;
             if let Some(t) = next.filter(|_| was_playing) {
-                self.play(t);
+                self.play(t, Queue::skip);
                 if let Some(t) = self.current.filter(|_| follow) {
                     self.reveal(t);
                 }
@@ -364,11 +373,11 @@ impl App {
             },
             KeyCode::Char('n') if !self.tracks.is_empty() => {
                 let t = self.queue.next();
-                self.play(t);
+                self.play(t, |q| Some(q.next()));
             }
             KeyCode::Char('p') if !self.tracks.is_empty() => {
                 let t = self.queue.prev();
-                self.play(t);
+                self.play(t, |q| Some(q.prev()));
             }
             KeyCode::Char('l') | KeyCode::Right => self.seek(5),
             KeyCode::Char('h') | KeyCode::Left => self.seek(-5),
@@ -390,7 +399,7 @@ impl App {
             }
             KeyCode::Char('a') => {
                 if let Some(t) = self.selected() {
-                    self.open_prompt(PromptKind::Artist(t), self.tracks[t].artist.clone());
+                    self.open_prompt(PromptKind::Artist(t), self.tracks[t].artist.to_string());
                 }
             }
             KeyCode::Char('d') | KeyCode::Delete => {
@@ -409,9 +418,15 @@ impl App {
         let mut dirty = true;
         let mut shown_sec = 0;
         while !self.quit {
+            if self.audio.is_playing() && self.audio.disconnected() {
+                self.audio.stop();
+                self.current = None;
+                self.message = Some("Audio device disconnected".into());
+                dirty = true;
+            }
             if self.audio.finished() {
                 match self.queue.advance() {
-                    Some(t) => self.play(t),
+                    Some(t) => self.play(t, Queue::skip),
                     None => {
                         self.audio.stop();
                         self.current = None;
@@ -508,7 +523,7 @@ fn main() -> ExitCode {
     match start() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("music-tui: {e}");
+            eprintln!("rusic-tui: {e}");
             ExitCode::FAILURE
         }
     }

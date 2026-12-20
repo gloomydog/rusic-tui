@@ -85,6 +85,13 @@ impl Queue {
     pub fn advance(&mut self) -> Option<usize> {
         match self.repeat {
             Repeat::One => Some(self.order[self.pos]),
+            _ => self.skip(),
+        }
+    }
+
+    /// 再生できない曲を飛ばした次の曲。1曲リピート中でも先へ進む。
+    pub fn skip(&mut self) -> Option<usize> {
+        match self.repeat {
             Repeat::Off if self.pos + 1 == self.order.len() => None,
             _ => Some(self.next()),
         }
@@ -149,8 +156,11 @@ mod tests {
         q.select(1);
         q.repeat = Repeat::One;
         assert_eq!(q.advance(), Some(1));
+        assert_eq!(q.skip(), Some(0));
+        q.select(1);
         q.repeat = Repeat::Off;
         assert_eq!(q.advance(), None);
+        assert_eq!(q.skip(), None);
         q.repeat = Repeat::All;
         assert_eq!(q.advance(), Some(0));
     }
